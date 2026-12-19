@@ -45,7 +45,7 @@ int main() {
 		break;
 	case 2:
 		start = clock();
-		Arif_encode(file_in, file_out);
+		Arif_decode(file_in, file_out);
 		end = clock();
 		cout << "Decode time: " << (double)(end - start) / CLOCKS_PER_SEC << " s\n";
 		break;
@@ -198,7 +198,51 @@ void Arif_encode(char* infile, char* outfile) {
 }
 
 void Arif_decode(char* infile, char* outfile) {
+	//Открываем файл
+	in.open(infile, ios::in | ios::binary);
+	if (!in.is_open()) {
+		cout << "Something went wrong...";
+		return;
+	}
 
+	//Читаем длину исходного файла и таблицу частот
+	long file_len = 0;
+	int unique_chars = 0;
+	in.read((char*)&file_len, sizeof(file_len));
+	in.read((char*)&unique_chars, sizeof(unique_chars));
+
+	if (file_len == 0) {
+		in.close();
+		out.close();
+		return;
+	}
+
+	//Строим эту таблицу
+	map<unsigned char, long> freq;
+	for (int i = 0; i < unique_chars; i++) {
+		unsigned char sym = 0;
+		long f = 0;
+		in.read((char*)&sym, sizeof(sym));
+		in.read((char*)&f, sizeof(f));
+		freq[sym] = f;
+	}
+
+	//Открываем выходной файл
+	out.open(outfile, ios::out | ios::binary);
+	if (!out.is_open()) {
+		cout << "Cannot open output file...\n";
+		in.close();
+		return;
+	}
+
+	//Заполняем таблицу (символ - диапазон)
+	map<unsigned char, long>::iterator i;
+	map<unsigned char, pair<long, long> > ranges;
+	long total = 0;
+	for (i = freq.begin(); i != freq.end(); ++i) {
+		ranges[i->first] = make_pair(total, total + i->second);
+		total += i->second;
+	}
 }
 
 void write_bit(int bit) {
