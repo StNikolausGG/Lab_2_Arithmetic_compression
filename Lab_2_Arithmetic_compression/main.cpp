@@ -243,6 +243,75 @@ void Arif_decode(char* infile, char* outfile) {
 		ranges[i->first] = make_pair(total, total + i->second);
 		total += i->second;
 	}
+
+	//Вводим константы для определения промежутков целочисленного кодирования
+	const unsigned long MAX_VAL = 0xFFFFFFFFUL;
+	const unsigned long HALF = 0x80000000UL;
+	const unsigned long QUARTER = 0x40000000UL;
+	const unsigned long THREE_Q = 0xC0000000UL;
+
+	//Устанавливаем границы целочисленного диапазона и читаем первые 32 бита
+	unsigned long low = 0;
+	unsigned long high = MAX_VAL;
+	unsigned long value = 0;
+
+	read_buffer = 0;
+	read_bits_left = 0;
+
+	for (int k = 0; k < 32; k++) {
+		value = (value << 1) | (unsigned long)read_bit();
+	}
+
+	for (long step = 0; step < file_len; step++) {
+		unsigned long long range = (unsigned long long)high - low + 1;
+		unsigned long long scaled = (((unsigned long long)value - low + 1) * (unsigned long long)total - 1) / range;
+
+		//Ищем символ с подходящим диапазоном и выписываем его
+		unsigned char sym = 0;
+		long sym_low = 0;
+		long sym_high = 0;
+		map<unsigned char, pair<long, long> >::iterator it;
+		for (it = ranges.begin(); it != ranges.end(); ++it) {
+			if ((long)scaled >= it->second.first && (long)scaled < it->second.second) {
+				sym = it->first;
+				sym_low = it->second.first;
+				sym_high = it->second.second;
+				break;
+			}
+		}
+		out.put((char)sym);
+		//Сужаем интервал
+		high = low + (unsigned long)(range * (unsigned long long)sym_high / (unsigned long long)total) - 1;
+		low = low + (unsigned long)(range * (unsigned long long)sym_low / (unsigned long long)total);
+		//Нормализуем интервал и сдвигаем value вместе с ним
+		while (true) {
+			if (high < HALF) {
+				//Если интервал в левой части, то ничего не меняем
+			}
+			//Если интервал в правой части. то вычитаем половину из всех переменных
+			else if (low >= HALF) {
+				low -= HALF;
+				high -= HALF;
+				value -= HALF;
+			}
+			//Если интервал поцентру, отнимаем половину, чтобы сдвинуть влево
+			else if (low >= QUARTER && high < THREE_Q) {
+				low -= QUARTER;
+				high -= QUARTER;
+				value -= QUARTER;
+			}
+			else {
+				break;
+			}
+			low <<= 1; //Расширяем диапазон в 2 раз
+			high = (high << 1) | 1; //Аналогично
+			value = (value << 1) | (unsigned long)read_bit(); //Также выкидываем
+			//старший бит, как и в low и high выше
+		}
+	}
+
+	in.close();
+	out.close();
 }
 
 void write_bit(int bit) {
