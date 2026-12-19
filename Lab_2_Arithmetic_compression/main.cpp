@@ -9,15 +9,50 @@ using namespace std;
 void Arif_encode(char* infile, char* outfile);
 void Arif_decode(char* infile, char* outfile);
 void write_bit(int bit);
+int read_bit();
 
 fstream in;
 fstream out;
 
+unsigned char bit_buffer = 0;
+int bits_in_buffer = 0;
+
+unsigned char read_buffer = 0;
+int read_bits_left = 0;
+
 
 int main() {
-	char one[] = "C:\\Users\\kolya\\Desktop\\test.txt";
-	char two[] = "C:\\Users\\kolya\\Desktop\\out.bin";
-	Arif_encode(one, two);
+	cout << "Write path to your file: ";
+	char file_in[256];
+	cin >> file_in;
+	cout << "Write path to your result file: ";
+	char file_out[256];
+	cin >> file_out;
+	system("cls");
+	cout << "Your input file: " << file_in << endl;
+	cout << "Your output file: " << file_out << endl;
+	cout << "Write mode (1 - encode, 2 - decode, else - exit): ";
+	int mode = 0;
+	cin >> mode;
+	clock_t start;
+	clock_t end;
+	switch (mode) {
+	case 1:
+		start = clock();
+		Arif_encode(file_in, file_out);
+		end = clock();
+		cout << "Encode time: " << (double)(end - start) / CLOCKS_PER_SEC << " s\n";
+		break;
+	case 2:
+		start = clock();
+		Arif_encode(file_in, file_out);
+		end = clock();
+		cout << "Decode time: " << (double)(end - start) / CLOCKS_PER_SEC << " s\n";
+		break;
+	default: exit(0);
+	}
+
+	return 0;
 }
 
 void Arif_encode(char* infile, char* outfile) {
@@ -36,6 +71,10 @@ void Arif_encode(char* infile, char* outfile) {
 		file_len++;
 	}
 	in.close();
+	if (file_len == 0) {
+		out.close();
+		return;
+	}
 
 	out.open(outfile, ios::out | ios::binary);
 	if (!out.is_open()) {
@@ -47,7 +86,15 @@ void Arif_encode(char* infile, char* outfile) {
 	out.write((const char*)&file_len, sizeof(file_len));
 	int unique_chars = (int)freq.size();
 	out.write((const char*)&unique_chars, sizeof(unique_chars));
+	map<unsigned char, long>::iterator it;
+	for (it = freq.begin(); it != freq.end(); ++it) {
+		unsigned char sym = it->first;
+		long f = it->second;
+		out.write((const char*)&sym, sizeof(sym));
+		out.write((const char*)&f, sizeof(f));
+	}
 	
+	//Заполняем таблицу (символ - диапазон)
 	map<unsigned char, long>::iterator i;
 	map<unsigned char, pair<long, long> > ranges;
 	long total = 0;
@@ -56,9 +103,125 @@ void Arif_encode(char* infile, char* outfile) {
 		total += i->second;
 	}
 
+	//Вводим константы для определения промежутков целочисленного кодирования
+	const unsigned long MAX_VAL = 0xFFFFFFFFUL;
+	const unsigned long HALF = 0x80000000UL;
+	const unsigned long QUARTER = 0x40000000UL;
+	const unsigned long THREE_Q = 0xC0000000UL;
+	//Устанавливаем границы целочисленного диапазона
+	unsigned long low = 0;
+	unsigned long high = MAX_VAL;
+	long bits = 0;
+
+	bit_buffer = 0;
+	bits_in_buffer = 0;
+
+	//Читаем файл
+	in.open(infile, ios::in | ios::binary);
+	while (in.get(ch)) {
+		//Считываем символ и ставим ему в соответствие диапазон частоты
+		unsigned char sym = (unsigned char)ch;
+		long sym_low = ranges[sym].first;
+		long sym_high = ranges[sym].second;
+		//Масштабируем диапазон на целочесленный промежуток
+		unsigned long long range = (unsigned long long)high - low + 1;
+		high = low + (unsigned long)(range * (unsigned long long)sym_high / (unsigned long long)total) - 1;
+		low = low + (unsigned long)(range * (unsigned long long)sym_low / (unsigned long long)total);
+
+		while (true) {
+			//Весь интервал лежит в левой части целочисленного промежутка
+			//значит старший бит 0, остальные биты инвертируем, т.е. 1
+			if (high < HALF) {
+				write_bit(0);
+				while (bits > 0) {
+					write_bit(1);
+					bits--;
+				}
+			}
+			//Весь интервал лежит в правой части целочисленного промежутка
+			//значит старший бит 1, остальные биты инвертируем, т.е. 0
+			else if (low >= HALF) {
+				write_bit(1);
+				while (bits > 0) {
+					write_bit(0);
+					bits--;
+				}
+				low -= HALF;
+				high -= HALF;
+			}
+			//Левая граница интервала меньше середины целочисленного диапазона, но
+			//правая граница интервала больше середины целочисленного диапазона, т.е.
+			//наш интервал посередине, пока что не знаем старший бит. Увеличиваем bits
+			//и сдвигаем на четверть влево интервал
+			else if (low >= QUARTER && high < THREE_Q) {
+				bits++;
+				low -= QUARTER;
+				high -= QUARTER;
+			}
+			else {
+				break;
+			}
+			//Растягиваем интервал
+			low <<= 1; //low умножили на 2
+			high = (high << 1) | 1; //high умножили на 2 и ставим в младший бит 1
+		}
+	}
+	in.close();
 	
+	//Выбираем, куда записывать хвост
+	bits++;
+	if (low < QUARTER) {
+		write_bit(0);
+		while (bits > 0) {
+			write_bit(1);
+			bits--;
+		}
+	}
+	else {
+		write_bit(1);
+		while (bits > 0) {
+			write_bit(0);
+			bits--;
+		}
+	}
+	
+	//Оставшиеся биты из буфера записываем в файл
+	if (bits_in_buffer > 0) {
+		bit_buffer <<= (8 - bits_in_buffer);
+		out.put((char)bit_buffer);
+		bit_buffer = 0;
+		bits_in_buffer = 0;
+	}
+
+	out.close();
+
 }
 
 void Arif_decode(char* infile, char* outfile) {
 
+}
+
+void write_bit(int bit) {
+	bit_buffer = (bit_buffer << 1) | (bit & 1);
+	bits_in_buffer++;
+	if (bits_in_buffer == 8) {
+		out.put((char)bit_buffer);
+		bit_buffer = 0;
+		bits_in_buffer = 0;
+	}
+}
+
+int read_bit() {
+	if (read_bits_left == 0) {
+		char ch;
+		if (!in.get(ch)) {
+			return 0;
+		}
+		read_buffer = (unsigned char)ch;
+		read_bits_left = 8;
+	}
+	int bit = (read_buffer >> 7) & 1;
+	read_buffer <<= 1;
+	read_bits_left--;
+	return bit;
 }
