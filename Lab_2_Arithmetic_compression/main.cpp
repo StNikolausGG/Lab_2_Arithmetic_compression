@@ -2,64 +2,61 @@
 #include <fstream>
 #include <map>
 #include <limits>
+#include <ctime>
 
 using namespace std;
 
 void Arif_encode(char* infile, char* outfile);
 void Arif_decode(char* infile, char* outfile);
+void write_bit(int bit);
+
+fstream in;
+fstream out;
 
 
 int main() {
 	char one[] = "C:\\Users\\kolya\\Desktop\\test.txt";
-	char two[] = "blabla";
+	char two[] = "C:\\Users\\kolya\\Desktop\\out.bin";
 	Arif_encode(one, two);
 }
 
 void Arif_encode(char* infile, char* outfile) {
-	fstream in;
-	map<char, int>freq;
-	in.open(infile);
-	if (in.is_open()) {
-		
-		char c;
-		while (in.get(c)) {
-			freq[c]++;
-		}
-		in.close();
-		if (freq.size() == 0) return;
-		c = EOF;
-		freq[c] = 1;
+	//Читаем файл
+	in.open(infile, ios::in | ios::binary);
+	if (!in.is_open()) {
+		cout << "Something went wrong...\n";
+		return;
 	}
-	else {
-		cout << "Something went wrong...";
+	//Составляем таблицу частот
+	map<unsigned char, long> freq;
+	long file_len = 0;
+	char ch;
+	while (in.get(ch)) {
+		freq[(unsigned char)ch]++;
+		file_len++;
+	}
+	in.close();
+
+	out.open(outfile, ios::out | ios::binary);
+	if (!out.is_open()) {
+		cout << "Cannot open output file...\n";
 		return;
 	}
 
-	map<char, pair<int, int>>new_freq;
-	map<char, int>::iterator i;
-	int cnt = 0;
-	for (i = freq.begin(); i != freq.end(); i++) {
-		new_freq[i->first] = pair(cnt, cnt + i->second);
-		cnt = cnt + i->second;
+	//Записываем таблицу в файл
+	out.write((const char*)&file_len, sizeof(file_len));
+	int unique_chars = (int)freq.size();
+	out.write((const char*)&unique_chars, sizeof(unique_chars));
+	
+	map<unsigned char, long>::iterator i;
+	map<unsigned char, pair<long, long> > ranges;
+	long total = 0;
+	for (i = freq.begin(); i != freq.end(); ++i) {
+		ranges[i->first] = make_pair(total, total + i->second);
+		total += i->second;
 	}
-	//map<char, pair<int,int>>::iterator j;
-	//for (j = new_freq.begin(); j != new_freq.end(); j++) {
-	//	cout << j->first << ": [" << j->second.first << "-" << j->second.second << "]" << endl;
-	//}
 
-	unsigned long low = 0;
-	unsigned long high = ULONG_MAX;
-	int bits = 0;
-
-	in.open(infile);
-	char c;
-	while (in.get(c)) {
-		unsigned long sym_low = new_freq[c].first;
-		unsigned long sym_high = new_freq[c].second;
-		unsigned long range = high - low + 1;
-		high = low + (unsigned long)((unsigned long long)range * sym_high / cnt) - 1;
-		low = low + (unsigned long)((unsigned long long)range * sym_low / cnt);
-	}
+	
 }
 
 void Arif_decode(char* infile, char* outfile) {
