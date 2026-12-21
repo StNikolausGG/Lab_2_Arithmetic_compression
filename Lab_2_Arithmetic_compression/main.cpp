@@ -8,6 +8,7 @@ using namespace std;
 
 void Arif_encode(char* infile, char* outfile);
 void Arif_decode(char* infile, char* outfile);
+long long get_file_size(char* filename);
 void write_bit(int bit);
 int read_bit();
 
@@ -19,7 +20,6 @@ int bits_in_buffer = 0;
 
 unsigned char read_buffer = 0;
 int read_bits_left = 0;
-
 
 int main() {
 	cout << "Write path to your file: ";
@@ -37,11 +37,20 @@ int main() {
 	clock_t start;
 	clock_t end;
 	switch (mode) {
-	case 1:
-		start = clock();
-		Arif_encode(file_in, file_out);
-		end = clock();
-		cout << "Encode time: " << (double)(end - start) / CLOCKS_PER_SEC << " s\n";
+	case 1: {
+			start = clock();
+			Arif_encode(file_in, file_out);
+			end = clock();
+			cout << "Encode time: " << (double)(end - start) / CLOCKS_PER_SEC << " s\n";
+			long long in_size = get_file_size(file_in);
+			long long out_size = get_file_size(file_out);
+			if (in_size > 0 && out_size >= 0) {
+				double ratio = (double)(in_size) / (double)(out_size);
+				cout << "Input size:  " << in_size << " bytes\n";
+				cout << "Output size: " << out_size << " bytes\n";
+				cout << "Compression ratio (in/out): " << ratio << "\n";
+			}
+		}
 		break;
 	case 2:
 		start = clock();
@@ -337,4 +346,10 @@ int read_bit() {
 	read_buffer <<= 1;
 	read_bits_left--;
 	return bit;
+}
+
+long long get_file_size(char* filename) {
+	ifstream f(filename, ios::binary | ios::ate);
+	if (!f.is_open()) return -1;
+	return (long long)(f.tellg());
 }
